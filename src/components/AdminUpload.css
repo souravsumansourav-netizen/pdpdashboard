@@ -174,3 +174,86 @@
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+
+/* Uploaded data manager */
+.data-manager {
+  margin-top: 2.5rem;
+  background: #1a1a1a;
+  border: 1px solid #333;
+  border-radius: 0.5rem;
+  padding: 1.5rem;
+}
+
+.data-manager-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.data-manager-header h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.icon-btn {
+  background: transparent;
+  border: 1px solid #444;
+  color: #ccc;
+  border-radius: 0.25rem;
+  padding: 0.35rem;
+  cursor: pointer;
+  display: inline-flex;
+}
+
+.icon-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.icon-btn .spin { animation: spin 1s linear infinite; }
+
+.data-manager-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.data-manager-table th,
+.data-manager-table td {
+  text-align: left;
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid #2a2a2a;
+}
+
+.data-manager-table th {
+  color: #888;
+  font-weight: 500;
+}
+
+.data-manager-table td.actions { text-align: right; }
+
+.delete-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 0.25rem;
+  padding: 0.35rem 0.75rem;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+.delete-btn:hover:not(:disabled) { background: rgba(239, 68, 68, 0.2); }
+.delete-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.data-manager-empty { color: #888; }
+
+.data-manager-msg {
+  margin-bottom: 1rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 0.35rem;
+  font-size: 0.9rem;
+}
+.data-manager-msg.success { background: rgba(16, 185, 129, 0.1); color: #10b981; }
+.data-manager-msg.error { background: rgba(239, 68, 68, 0.1); color: #ef4444; }
+.data-manager-msg.info { background: rgba(59, 130, 246, 0.1); color: #3b82f6; }

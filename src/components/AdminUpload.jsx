@@ -5,6 +5,7 @@ import { supabase } from '../config/supabaseClient';
 import { CheckCircle, AlertTriangle, UploadCloud, FileText } from 'lucide-react';
 import Papa from 'papaparse';
 import { processNewMatches } from '../utils/matchingLogic';
+import { UploadedDataManager } from './UploadedDataManager';
 import './AdminUpload.css';
 
 export const AdminUpload = () => {
@@ -21,6 +22,7 @@ export const AdminUpload = () => {
   // Common state
   const [uploadStatus, setUploadStatus] = useState(null); // 'success', 'error', 'uploading'
   const [statusMessage, setStatusMessage] = useState('');
+  const [dataRefreshKey, setDataRefreshKey] = useState(0);
 
   const handleProcessAndPush = async (isWeekly = false) => {
     if (!uploadDate) {
@@ -108,6 +110,7 @@ export const AdminUpload = () => {
 
         setUploadStatus('success');
         setStatusMessage('Weekly data successfully processed and uploaded!');
+        setDataRefreshKey(k => k + 1);
         return;
       }
 
@@ -180,6 +183,7 @@ export const AdminUpload = () => {
       
       setUploadStatus('success');
       setStatusMessage(`Data successfully processed and uploaded! Created ${newMatches} new bridge matches.`);
+      setDataRefreshKey(k => k + 1);
       
     } catch (err) {
       console.error(err);
@@ -300,6 +304,8 @@ export const AdminUpload = () => {
             />
             <p className="admin-note">Note: For Admin Uploads, only the "Current Period" files are processed. The Comparison Period is ignored.</p>
           </div>
+
+          <UploadedDataManager mode="monthly" refreshKey={dataRefreshKey} />
         </>
       )}
 
@@ -337,6 +343,8 @@ export const AdminUpload = () => {
             />
             <p className="admin-note">Upload the raw files for the week. The processor will aggregate them and push to the Weekly Trends Dashboard.</p>
           </div>
+
+          <UploadedDataManager mode="weekly" refreshKey={dataRefreshKey} />
         </>
       )}
 
