@@ -5,6 +5,7 @@ import { formatPercent, formatPercent3 } from '../utils/formatters';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { exportToCSV } from '../utils/exportUtils';
 import './WeeklyTrendsDashboard.css';
+import { KaratModule } from './KaratModule';
 
 const MOCK_DATA = [
   { id: '1', week_label: '1-7th July', upload_date: '2024-07-01', views: 9921, cart_adds: 2976, purchases: 0, fis_users: 0, category: 'All', platform: 'combined' },
@@ -960,6 +961,8 @@ export const WeeklyTrendsDashboard = () => {
 
         </>
       )}
+
+      <KaratModule />
     </div>
   );
 };

@@ -1,0 +1,292 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { supabase } from '../config/supabaseClient';
+import { exportToCSV } from '../utils/exportUtils';
+import './KaratModule.css';
+
+// Karat comes from the product code logic (digits 1-2 of the base SKU, see
+// supabase/migrations/*karat*). The DB keeps per-month totals in karat_monthly_metrics.
+const KARAT_ORDER = ['18KT', '22KT', '9KT', '14KT', '10KT', '24KT', 'Platinum', 'Silver'];
+const ALWAYS_SHOWN = ['18KT', '22KT', '9KT', '14KT'];
+const EXCLUDED = ['Coin', 'Gift Card', 'Unclassified'];
+const PAGE_SIZE = 1000;
+
+const fmtNum = (n) => new Intl.NumberFormat('en-IN').format(n || 0);
+
+const growth = (cur, cmp) => (cmp > 0 ? (cur - cmp) / cmp : null);
+
+const fmtGrowth = (g, cur) => {
+  if (g === null) return cur > 0 ? 'New' : '—';
+  return `${Math.round(g * 100)}%`;
+};
+
+const growthClass = (g) => (g === null ? '' : g >= 0 ? 'pos' : 'neg');
+
+const monthLabel = (d) => {
+  const dt = new Date(`${d}T00:00:00`);
+  const base = dt.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+  return dt.getDate() === 1 ? base : `${base} (${dt.getDate()})`;
+};
+
+const shiftYear = (d, years) => {
+  const [y, m, day] = d.split('-').map(Number);
+  return `${String(y + years).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+};
+
+const endOfMonth = (d) => {
+  const [y, m] = d.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${y}-${String(m).padStart(2, '0')}-${String(last).padStart(2, '0')}`;
+};
+
+const periodLabel = (from, to) => (from === to ? monthLabel(from) : `${monthLabel(from)} – ${monthLabel(to)}`);
+
+export const KaratModule = () => {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const [platform, setPlatform] = useState('combined');
+  const [curFrom, setCurFrom] = useState('');
+  const [curTo, setCurTo] = useState('');
+  const [compareMode, setCompareMode] = useState('lastYear'); // lastYear | previous | custom
+  const [cmpFrom, setCmpFrom] = useState('');
+  const [cmpTo, setCmpTo] = useState('');
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const all = [];
+        let start = 0;
+        while (true) {
+          const { data, error: dbError } = await supabase
+            .from('karat_monthly_metrics')
+            .select('upload_date, platform, karat, cart_adds, fis_users')
+            .order('upload_date', { ascending: true })
+            .order('platform', { ascending: true })
+            .order('karat', { ascending: true })
+            .range(start, start + PAGE_SIZE - 1);
+          if (dbError) throw dbError;
+          all.push(...data);
+          if (data.length < PAGE_SIZE) break;
+          start += PAGE_SIZE;
+        }
+        setRows(all);
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setLoading(false);
+      }
+    };
+    load();
+  }, []);
+
+  const dates = useMemo(() => [...new Set(rows.map(r => r.upload_date))].sort(), [rows]);
+
+  // Default: latest 3 months vs the same months last year.
+  useEffect(() => {
+    if (dates.length === 0 || curFrom) return;
+    const firstOfMonths = dates.filter(d => d.endsWith('-01'));
+    const pool = firstOfMonths.length >= 3 ? firstOfMonths : dates;
+    setCurTo(pool[pool.length - 1]);
+    setCurFrom(pool[Math.max(0, pool.length - 3)]);
+  }, [dates, curFrom]);
+
+  // Resolve comparison range (inclusive upload_date bounds).
+  const [cmpStart, cmpEnd] = useMemo(() => {
+    if (!curFrom || !curTo) return ['', ''];
+    if (compareMode === 'lastYear') return [shiftYear(curFrom, -1), endOfMonth(shiftYear(curTo, -1))];
+    if (compareMode === 'previous') {
+      const iFrom = dates.indexOf(curFrom);
+      const iTo = dates.indexOf(curTo);
+      const len = iTo - iFrom + 1;
+      const s = Math.max(0, iFrom - len);
+      const e = iFrom - 1;
+      if (e < 0) return ['', ''];
+      return [dates[s], dates[e]];
+    }
+    return [cmpFrom, cmpTo];
+  }, [compareMode, curFrom, curTo, cmpFrom, cmpTo, dates]);
+
+  const table = useMemo(() => {
+    const agg = {};
+    const add = (karat, key, r) => {
+      if (!agg[karat]) agg[karat] = { karat, ca_cur: 0, ca_cmp: 0, fis_cur: 0, fis_cmp: 0 };
+      agg[karat][`ca_${key}`] += Number(r.cart_adds) || 0;
+      agg[karat][`fis_${key}`] += Number(r.fis_users) || 0;
+    };
+    const cmpMonths = new Set();
+    rows.forEach(r => {
+      if (r.platform !== platform) return;
+      if (curFrom && curTo && r.upload_date >= curFrom && r.upload_date <= curTo) add(r.karat, 'cur', r);
+      if (cmpStart && cmpEnd && r.upload_date >= cmpStart && r.upload_date <= cmpEnd) {
+        add(r.karat, 'cmp', r);
+        cmpMonths.add(r.upload_date);
+      }
+    });
+
+    const main = KARAT_ORDER
+      .filter(k => ALWAYS_SHOWN.includes(k) || (agg[k] && (agg[k].ca_cur || agg[k].ca_cmp || agg[k].fis_cur || agg[k].fis_cmp)))
+      .map(k => agg[k] || { karat: k, ca_cur: 0, ca_cmp: 0, fis_cur: 0, fis_cmp: 0 });
+
+    const total = main.reduce((t, r) => ({
+      karat: 'Total (Jewellery)',
+      ca_cur: t.ca_cur + r.ca_cur, ca_cmp: t.ca_cmp + r.ca_cmp,
+      fis_cur: t.fis_cur + r.fis_cur, fis_cmp: t.fis_cmp + r.fis_cmp,
+    }), { karat: 'Total (Jewellery)', ca_cur: 0, ca_cmp: 0, fis_cur: 0, fis_cmp: 0 });
+
+    const excluded = EXCLUDED.map(k => agg[k]).filter(Boolean);
+    return { main, total, excluded, hasCompareData: cmpMonths.size > 0 };
+  }, [rows, platform, curFrom, curTo, cmpStart, cmpEnd]);
+
+  const curLabel = curFrom && curTo ? periodLabel(curFrom, curTo) : '';
+  const cmpLabel = cmpStart && cmpEnd
+    ? (compareMode === 'lastYear' ? periodLabel(curFrom, curTo).replace(/\d{4}/g, y => String(Number(y) - 1)) : periodLabel(cmpStart, cmpEnd))
+    : '—';
+
+  const handleExport = () => {
+    const data = [...table.main, table.total];
+    exportToCSV(data, [
+      { header: 'Karat (No coins)', accessor: 'karat' },
+      { header: `Added to Cart ${curLabel}`, accessor: 'ca_cur' },
+      { header: `Added to Cart ${cmpLabel}`, accessor: 'ca_cmp' },
+      { header: '% Growth (ATC)', accessor: r => fmtGrowth(growth(r.ca_cur, r.ca_cmp), r.ca_cur) },
+      { header: `Find in Store ${curLabel}`, accessor: 'fis_cur' },
+      { header: `Find in Store ${cmpLabel}`, accessor: 'fis_cmp' },
+      { header: '% Growth (FIS)', accessor: r => fmtGrowth(growth(r.fis_cur, r.fis_cmp), r.fis_cur) },
+    ], `karat_performance_${platform}_${curFrom}_${curTo}.csv`);
+  };
+
+  const onCurFrom = (v) => { setCurFrom(v); if (curTo && v > curTo) setCurTo(v); };
+  const onCurTo = (v) => { setCurTo(v); if (curFrom && v < curFrom) setCurFrom(v); };
+
+  const renderRow = (r, cls = '') => {
+    const gCa = growth(r.ca_cur, r.ca_cmp);
+    const gFis = growth(r.fis_cur, r.fis_cmp);
+    return (
+      <tr key={r.karat} className={cls}>
+        <td className="karat-name">{r.karat}</td>
+        <td>{fmtNum(r.ca_cur)}</td>
+        <td>{fmtNum(r.ca_cmp)}</td>
+        <td className={`growth ${growthClass(gCa)}`}>{fmtGrowth(gCa, r.ca_cur)}</td>
+        <td className="group-start">{fmtNum(r.fis_cur)}</td>
+        <td>{fmtNum(r.fis_cmp)}</td>
+        <td className={`growth ${growthClass(gFis)}`}>{fmtGrowth(gFis, r.fis_cur)}</td>
+      </tr>
+    );
+  };
+
+  return (
+    <div className="karat-module">
+      <div className="karat-header">
+        <div>
+          <h3>Karat Performance — Add to Cart &amp; Find in Store</h3>
+          <p className="karat-sub">Karat is read from the product code (first 2 digits of the base SKU). Coins, gold biscuits and gift cards are excluded.</p>
+        </div>
+        <button className="karat-export" onClick={handleExport} disabled={loading || !curFrom}>Export CSV</button>
+      </div>
+
+      {loading ? (
+        <div className="karat-empty">Loading karat data...</div>
+      ) : error ? (
+        <div className="karat-empty error">Could not load karat data: {error}</div>
+      ) : dates.length === 0 ? (
+        <div className="karat-empty">No monthly data uploaded yet.</div>
+      ) : (
+        <>
+          <div className="karat-filters">
+            <label>
+              <span>Period from</span>
+              <select value={curFrom} onChange={e => onCurFrom(e.target.value)}>
+                {dates.map(d => <option key={d} value={d}>{monthLabel(d)}</option>)}
+              </select>
+            </label>
+            <label>
+              <span>to</span>
+              <select value={curTo} onChange={e => onCurTo(e.target.value)}>
+                {dates.map(d => <option key={d} value={d}>{monthLabel(d)}</option>)}
+              </select>
+            </label>
+            <label>
+              <span>Compare with</span>
+              <select value={compareMode} onChange={e => {
+                const mode = e.target.value;
+                if (mode === 'custom' && !cmpFrom) { setCmpFrom(cmpStart || dates[0]); setCmpTo(cmpEnd || dates[0]); }
+                setCompareMode(mode);
+              }}>
+                <option value="lastYear">Same period last year</option>
+                <option value="previous">Previous period</option>
+                <option value="custom">Custom</option>
+              </select>
+            </label>
+            {compareMode === 'custom' && (
+              <>
+                <label>
+                  <span>from</span>
+                  <select value={cmpFrom} onChange={e => setCmpFrom(e.target.value)}>
+                    {dates.map(d => <option key={d} value={d}>{monthLabel(d)}</option>)}
+                  </select>
+                </label>
+                <label>
+                  <span>to</span>
+                  <select value={cmpTo} onChange={e => setCmpTo(e.target.value)}>
+                    {dates.map(d => <option key={d} value={d}>{monthLabel(d)}</option>)}
+                  </select>
+                </label>
+              </>
+            )}
+            <label>
+              <span>Platform</span>
+              <select value={platform} onChange={e => setPlatform(e.target.value)}>
+                <option value="combined">Combined</option>
+                <option value="web">Web</option>
+                <option value="app">App</option>
+              </select>
+            </label>
+          </div>
+
+          {!table.hasCompareData && (
+            <div className="karat-warning">No uploaded data for the comparison period ({cmpLabel}). Growth can't be calculated.</div>
+          )}
+
+          <div className="karat-table-wrap">
+            <table className="karat-table">
+              <thead>
+                <tr>
+                  <th rowSpan={2} className="karat-name">Karat (No coins)</th>
+                  <th colSpan={3}>Added to Cart</th>
+                  <th colSpan={3} className="group-start">Find in Store</th>
+                </tr>
+                <tr>
+                  <th>{curLabel}</th>
+                  <th>{cmpLabel}</th>
+                  <th>% Growth</th>
+                  <th className="group-start">{curLabel}</th>
+                  <th>{cmpLabel}</th>
+                  <th>% Growth</th>
+                </tr>
+              </thead>
+              <tbody>
+                {table.main.map(r => renderRow(r))}
+              </tbody>
+              <tfoot>
+                {renderRow(table.total, 'total-row')}
+              </tfoot>
+            </table>
+          </div>
+
+          {table.excluded.length > 0 && (
+            <div className="karat-excluded">
+              <span>Not included above:</span>
+              {table.excluded.map(r => (
+                <span key={r.karat} className="chip">
+                  {r.karat === 'Coin' ? 'Coins & biscuits' : r.karat === 'Unclassified' ? 'Karat unknown' : 'Gift cards'}
+                  {' '}— ATC {fmtNum(r.ca_cur)} / {fmtNum(r.ca_cmp)}, FIS {fmtNum(r.fis_cur)} / {fmtNum(r.fis_cmp)}
+                </span>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+};

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Trash2, RefreshCw } from 'lucide-react';
 import { supabase } from '../config/supabaseClient';
+import { refreshKaratMonth } from '../utils/karatRefresh';
 
 const PAGE_SIZE = 1000;
 
@@ -106,6 +107,10 @@ export const UploadedDataManager = ({ mode, refreshKey }) => {
           `Delete was blocked by the database (${detail} still present). ` +
           'Add a DELETE policy for these tables in Supabase (see delete_policies.sql).'
         );
+      }
+
+      if (mode === 'monthly') {
+        await refreshKaratMonth(upload.upload_date);
       }
 
       if (config.refreshMaterialView) {

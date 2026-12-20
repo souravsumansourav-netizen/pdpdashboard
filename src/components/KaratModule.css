@@ -1,0 +1,134 @@
+.karat-module {
+  margin-top: 2rem;
+  padding: 1.25rem;
+  background: #252934;
+  border-radius: 8px;
+  color: #e5e7eb;
+}
+
+.karat-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.karat-header h3 {
+  margin: 0 0 0.25rem 0;
+}
+
+.karat-sub {
+  margin: 0;
+  color: #9ca3af;
+  font-size: 0.85rem;
+}
+
+.karat-export {
+  background: #3b82f6;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 0.45rem 0.9rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.karat-export:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.karat-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.karat-filters label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  color: #cbd5e1;
+}
+
+.karat-filters select {
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid #4b5563;
+  background: #1f2937;
+  color: #f3f4f6;
+}
+
+.karat-warning {
+  margin-bottom: 1rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.12);
+  color: #fbbf24;
+  font-size: 0.85rem;
+}
+
+.karat-table-wrap { overflow-x: auto; }
+
+.karat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.karat-table th {
+  background: #8b3a3a;
+  color: #fff;
+  font-weight: 600;
+  padding: 0.5rem 0.6rem;
+  text-align: center;
+  border: 1px solid #5f2727;
+  line-height: 1.25;
+}
+
+.karat-table td {
+  padding: 0.5rem 0.6rem;
+  text-align: center;
+  border: 1px solid #374151;
+  font-variant-numeric: tabular-nums;
+}
+
+.karat-table .karat-name {
+  text-align: left;
+  font-weight: 600;
+}
+
+.karat-table .group-start { border-left: 2px solid #6b7280; }
+
+.karat-table .growth.pos { color: #34d399; font-weight: 600; }
+.karat-table .growth.neg { color: #f87171; font-weight: 600; }
+
+.karat-table .total-row td {
+  background: #1f2937;
+  font-weight: 700;
+}
+
+.karat-excluded {
+  margin-top: 0.9rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.8rem;
+  color: #9ca3af;
+}
+
+.karat-excluded .chip {
+  background: #1f2937;
+  border: 1px solid #374151;
+  border-radius: 999px;
+  padding: 0.2rem 0.65rem;
+}
+
+.karat-empty {
+  padding: 2rem;
+  text-align: center;
+  color: #9ca3af;
+}
+
+.karat-empty.error { color: #f87171; }

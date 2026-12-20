@@ -6,6 +6,7 @@ import { CheckCircle, AlertTriangle, UploadCloud, FileText } from 'lucide-react'
 import Papa from 'papaparse';
 import { processNewMatches } from '../utils/matchingLogic';
 import { UploadedDataManager } from './UploadedDataManager';
+import { refreshKaratMonth, refreshAllKaratMonths } from '../utils/karatRefresh';
 import './AdminUpload.css';
 
 export const AdminUpload = () => {
@@ -175,6 +176,9 @@ export const AdminUpload = () => {
       
       const { newMatches } = await processNewMatches(uniqueProductsList);
       
+      setStatusMessage('Updating Karat Metrics...');
+      await refreshKaratMonth(uploadDate);
+
       setStatusMessage('Refreshing Material Type Metrics...');
       const { error: refreshError } = await supabase.rpc('refresh_material_metrics');
       if (refreshError && refreshError.code !== '42883') {
@@ -239,8 +243,11 @@ export const AdminUpload = () => {
             count += chunk.length;
           }
           
+          setStatusMessage('Re-classifying karat for all uploaded months...');
+          const karatWarning = await refreshAllKaratMonths(setStatusMessage);
+
           setUploadStatus('success');
-          setStatusMessage(`Successfully uploaded ${count} SKUs to the attribute master!`);
+          setStatusMessage(`Successfully uploaded ${count} SKUs to the attribute master!${karatWarning}`);
         } catch (err) {
           setUploadStatus('error');
           setStatusMessage(err.message);
