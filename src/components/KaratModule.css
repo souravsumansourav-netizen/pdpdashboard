@@ -132,3 +132,18 @@
 }
 
 .karat-empty.error { color: #f87171; }
+
+.karat-subsection {
+  margin-top: 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid #374151;
+}
+
+.karat-subsection h4 {
+  margin: 0 0 0.25rem 0;
+  font-size: 1.05rem;
+}
+
+.karat-subsection .karat-sub {
+  margin-bottom: 1rem;
+}

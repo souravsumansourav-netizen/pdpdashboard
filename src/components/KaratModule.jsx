@@ -9,6 +9,7 @@ const KARAT_ORDER = ['18KT', '22KT', '9KT', '14KT', '10KT', '24KT', 'Platinum', 
 const ALWAYS_SHOWN = ['18KT', '22KT', '9KT', '14KT'];
 const EXCLUDED = ['Coin', 'Gift Card', 'Unclassified'];
 const PAGE_SIZE = 1000;
+const BELOW_50K_BANDS = ['Below 25k', '25k-50k'];
 
 const fmtNum = (n) => new Intl.NumberFormat('en-IN').format(n || 0);
 
@@ -60,10 +61,11 @@ export const KaratModule = () => {
         while (true) {
           const { data, error: dbError } = await supabase
             .from('karat_monthly_metrics')
-            .select('upload_date, platform, karat, cart_adds, fis_users')
+            .select('upload_date, platform, karat, price_band, cart_adds, fis_users')
             .order('upload_date', { ascending: true })
             .order('platform', { ascending: true })
             .order('karat', { ascending: true })
+            .order('price_band', { ascending: true })
             .range(start, start + PAGE_SIZE - 1);
           if (dbError) throw dbError;
           all.push(...data);
@@ -107,7 +109,7 @@ export const KaratModule = () => {
     return [cmpFrom, cmpTo];
   }, [compareMode, curFrom, curTo, cmpFrom, cmpTo, dates]);
 
-  const table = useMemo(() => {
+  const buildTable = (rowFilter) => {
     const agg = {};
     const add = (karat, key, r) => {
       if (!agg[karat]) agg[karat] = { karat, ca_cur: 0, ca_cmp: 0, fis_cur: 0, fis_cmp: 0 };
@@ -116,7 +118,7 @@ export const KaratModule = () => {
     };
     const cmpMonths = new Set();
     rows.forEach(r => {
-      if (r.platform !== platform) return;
+      if (r.platform !== platform || !rowFilter(r)) return;
       if (curFrom && curTo && r.upload_date >= curFrom && r.upload_date <= curTo) add(r.karat, 'cur', r);
       if (cmpStart && cmpEnd && r.upload_date >= cmpStart && r.upload_date <= cmpEnd) {
         add(r.karat, 'cmp', r);
@@ -136,7 +138,25 @@ export const KaratModule = () => {
 
     const excluded = EXCLUDED.map(k => agg[k]).filter(Boolean);
     return { main, total, excluded, hasCompareData: cmpMonths.size > 0 };
-  }, [rows, platform, curFrom, curTo, cmpStart, cmpEnd]);
+  };
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const table = useMemo(() => buildTable(() => true), [rows, platform, curFrom, curTo, cmpStart, cmpEnd]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const below50k = useMemo(() => buildTable(r => BELOW_50K_BANDS.includes(r.price_band)), [rows, platform, curFrom, curTo, cmpStart, cmpEnd]);
+
+  // Share of jewellery add-to-cart (current period) whose price is known.
+  const priceCoverage = useMemo(() => {
+    let tot = 0, known = 0;
+    rows.forEach(r => {
+      if (r.platform !== platform || EXCLUDED.includes(r.karat)) return;
+      if (!(curFrom && curTo && r.upload_date >= curFrom && r.upload_date <= curTo)) return;
+      const ca = Number(r.cart_adds) || 0;
+      tot += ca;
+      if (r.price_band !== 'Unknown') known += ca;
+    });
+    return tot > 0 ? known / tot : null;
+  }, [rows, platform, curFrom, curTo]);
 
   const curLabel = curFrom && curTo ? periodLabel(curFrom, curTo) : '';
   const cmpLabel = cmpStart && cmpEnd
@@ -144,15 +164,20 @@ export const KaratModule = () => {
     : '—';
 
   const handleExport = () => {
-    const data = [...table.main, table.total];
+    const data = [
+      ...table.main, table.total,
+      { karat: '' },
+      { karat: 'Jewellery below 50k' },
+      ...below50k.main, { ...below50k.total, karat: 'Total (Below 50k)' },
+    ];
     exportToCSV(data, [
       { header: 'Karat (No coins)', accessor: 'karat' },
       { header: `Added to Cart ${curLabel}`, accessor: 'ca_cur' },
       { header: `Added to Cart ${cmpLabel}`, accessor: 'ca_cmp' },
-      { header: '% Growth (ATC)', accessor: r => fmtGrowth(growth(r.ca_cur, r.ca_cmp), r.ca_cur) },
+      { header: '% Growth (ATC)', accessor: r => (r.ca_cur === undefined ? '' : fmtGrowth(growth(r.ca_cur, r.ca_cmp), r.ca_cur)) },
       { header: `Find in Store ${curLabel}`, accessor: 'fis_cur' },
       { header: `Find in Store ${cmpLabel}`, accessor: 'fis_cmp' },
-      { header: '% Growth (FIS)', accessor: r => fmtGrowth(growth(r.fis_cur, r.fis_cmp), r.fis_cur) },
+      { header: '% Growth (FIS)', accessor: r => (r.fis_cur === undefined ? '' : fmtGrowth(growth(r.fis_cur, r.fis_cmp), r.fis_cur)) },
     ], `karat_performance_${platform}_${curFrom}_${curTo}.csv`);
   };
 
@@ -174,6 +199,34 @@ export const KaratModule = () => {
       </tr>
     );
   };
+
+  const renderTable = (t, totalLabel) => (
+    <div className="karat-table-wrap">
+      <table className="karat-table">
+        <thead>
+          <tr>
+            <th rowSpan={2} className="karat-name">Karat (No coins)</th>
+            <th colSpan={3}>Added to Cart</th>
+            <th colSpan={3} className="group-start">Find in Store</th>
+          </tr>
+          <tr>
+            <th>{curLabel}</th>
+            <th>{cmpLabel}</th>
+            <th>% Growth</th>
+            <th className="group-start">{curLabel}</th>
+            <th>{cmpLabel}</th>
+            <th>% Growth</th>
+          </tr>
+        </thead>
+        <tbody>
+          {t.main.map(r => renderRow(r))}
+        </tbody>
+        <tfoot>
+          {renderRow({ ...t.total, karat: totalLabel }, 'total-row')}
+        </tfoot>
+      </table>
+    </div>
+  );
 
   return (
     <div className="karat-module">
@@ -248,31 +301,7 @@ export const KaratModule = () => {
             <div className="karat-warning">No uploaded data for the comparison period ({cmpLabel}). Growth can't be calculated.</div>
           )}
 
-          <div className="karat-table-wrap">
-            <table className="karat-table">
-              <thead>
-                <tr>
-                  <th rowSpan={2} className="karat-name">Karat (No coins)</th>
-                  <th colSpan={3}>Added to Cart</th>
-                  <th colSpan={3} className="group-start">Find in Store</th>
-                </tr>
-                <tr>
-                  <th>{curLabel}</th>
-                  <th>{cmpLabel}</th>
-                  <th>% Growth</th>
-                  <th className="group-start">{curLabel}</th>
-                  <th>{cmpLabel}</th>
-                  <th>% Growth</th>
-                </tr>
-              </thead>
-              <tbody>
-                {table.main.map(r => renderRow(r))}
-              </tbody>
-              <tfoot>
-                {renderRow(table.total, 'total-row')}
-              </tfoot>
-            </table>
-          </div>
+          {renderTable(table, 'Total (Jewellery)')}
 
           {table.excluded.length > 0 && (
             <div className="karat-excluded">
@@ -285,6 +314,15 @@ export const KaratModule = () => {
               ))}
             </div>
           )}
+
+          <div className="karat-subsection">
+            <h4>Jewellery below ₹50k</h4>
+            <p className="karat-sub">
+              Price = average selling price (revenue ÷ purchases), same month if the product sold that month, otherwise its average across all months.
+              {priceCoverage !== null && ` Price is known for ${Math.round(priceCoverage * 100)}% of jewellery add-to-cart in this period; products that never sold are left out.`}
+            </p>
+            {renderTable(below50k, 'Total (Below ₹50k)')}
+          </div>
         </>
       )}
     </div>
