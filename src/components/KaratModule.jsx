@@ -10,6 +10,13 @@ const ALWAYS_SHOWN = ['18KT', '22KT', '9KT', '14KT'];
 const EXCLUDED = ['Coin', 'Gift Card', 'Unclassified'];
 const PAGE_SIZE = 1000;
 const BELOW_50K_BANDS = ['Below 25k', '25k-50k'];
+// Keys match public.price_point() in the database.
+const PRICE_POINTS = [
+  { key: 'Under 10k', label: 'Under ₹10k' },
+  { key: '10k-25k', label: '₹10k–25k' },
+  { key: '25k-35k', label: '₹25k–35k' },
+  { key: '35k-50k', label: '₹35k–50k' },
+];
 
 const fmtNum = (n) => new Intl.NumberFormat('en-IN').format(n || 0);
 
@@ -43,6 +50,7 @@ const periodLabel = (from, to) => (from === to ? monthLabel(from) : `${monthLabe
 
 export const KaratModule = () => {
   const [rows, setRows] = useState([]);
+  const [priceRows, setPriceRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -54,25 +62,31 @@ export const KaratModule = () => {
   const [cmpTo, setCmpTo] = useState('');
 
   useEffect(() => {
+    const fetchAll = async (table, columns, orderBy) => {
+      const all = [];
+      let start = 0;
+      while (true) {
+        let query = supabase.from(table).select(columns);
+        orderBy.forEach(col => { query = query.order(col, { ascending: true }); });
+        const { data, error: dbError } = await query.range(start, start + PAGE_SIZE - 1);
+        if (dbError) throw dbError;
+        all.push(...data);
+        if (data.length < PAGE_SIZE) break;
+        start += PAGE_SIZE;
+      }
+      return all;
+    };
+
     const load = async () => {
       try {
-        const all = [];
-        let start = 0;
-        while (true) {
-          const { data, error: dbError } = await supabase
-            .from('karat_monthly_metrics')
-            .select('upload_date, platform, karat, price_band, cart_adds, fis_users')
-            .order('upload_date', { ascending: true })
-            .order('platform', { ascending: true })
-            .order('karat', { ascending: true })
-            .order('price_band', { ascending: true })
-            .range(start, start + PAGE_SIZE - 1);
-          if (dbError) throw dbError;
-          all.push(...data);
-          if (data.length < PAGE_SIZE) break;
-          start += PAGE_SIZE;
-        }
-        setRows(all);
+        const [karatData, priceData] = await Promise.all([
+          fetchAll('karat_monthly_metrics', 'upload_date, platform, karat, price_band, cart_adds, fis_users',
+            ['upload_date', 'platform', 'karat', 'price_band']),
+          fetchAll('price_point_monthly_metrics', 'upload_date, platform, price_point, cart_adds, fis_users',
+            ['upload_date', 'platform', 'price_point']),
+        ]);
+        setRows(karatData);
+        setPriceRows(priceData);
       } catch (err) {
         setError(err.message);
       } finally {
@@ -145,6 +159,25 @@ export const KaratModule = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const below50k = useMemo(() => buildTable(r => BELOW_50K_BANDS.includes(r.price_band)), [rows, platform, curFrom, curTo, cmpStart, cmpEnd]);
 
+  // Sub 50k jewellery split by price point; rows use the same shape as the karat tables.
+  const pricePoints = useMemo(() => {
+    const empty = (karat) => ({ karat, ca_cur: 0, ca_cmp: 0, fis_cur: 0, fis_cmp: 0 });
+    const byKey = Object.fromEntries(PRICE_POINTS.map(p => [p.key, empty(p.label)]));
+    const total = empty('Sub ₹50k total');
+    const add = (r, period) => {
+      [byKey[r.price_point], total].forEach(t => {
+        t[`ca_${period}`] += Number(r.cart_adds) || 0;
+        t[`fis_${period}`] += Number(r.fis_users) || 0;
+      });
+    };
+    priceRows.forEach(r => {
+      if (r.platform !== platform || !byKey[r.price_point]) return;
+      if (curFrom && curTo && r.upload_date >= curFrom && r.upload_date <= curTo) add(r, 'cur');
+      if (cmpStart && cmpEnd && r.upload_date >= cmpStart && r.upload_date <= cmpEnd) add(r, 'cmp');
+    });
+    return { main: PRICE_POINTS.map(p => byKey[p.key]), total };
+  }, [priceRows, platform, curFrom, curTo, cmpStart, cmpEnd]);
+
   // Share of jewellery add-to-cart (current period) whose price is known.
   const priceCoverage = useMemo(() => {
     let tot = 0, known = 0;
@@ -169,6 +202,10 @@ export const KaratModule = () => {
       { karat: '' },
       { karat: 'Jewellery below 50k' },
       ...below50k.main, { ...below50k.total, karat: 'Total (Below 50k)' },
+      { karat: '' },
+      { karat: 'Sub 50k by price point' },
+      ...pricePoints.main.map((r, i) => ({ ...r, karat: PRICE_POINTS[i].key })),
+      { ...pricePoints.total, karat: 'Sub 50k total' },
     ];
     exportToCSV(data, [
       { header: 'Karat (No coins)', accessor: 'karat' },
@@ -200,12 +237,12 @@ export const KaratModule = () => {
     );
   };
 
-  const renderTable = (t, totalLabel) => (
+  const renderTable = (t, totalLabel, firstCol = 'Karat (No coins)') => (
     <div className="karat-table-wrap">
       <table className="karat-table">
         <thead>
           <tr>
-            <th rowSpan={2} className="karat-name">Karat (No coins)</th>
+            <th rowSpan={2} className="karat-name">{firstCol}</th>
             <th colSpan={3}>Added to Cart</th>
             <th colSpan={3} className="group-start">Find in Store</th>
           </tr>
@@ -322,6 +359,12 @@ export const KaratModule = () => {
               {priceCoverage !== null && ` Price is known for ${Math.round(priceCoverage * 100)}% of jewellery add-to-cart in this period; products that never sold are left out.`}
             </p>
             {renderTable(below50k, 'Total (Below ₹50k)')}
+          </div>
+
+          <div className="karat-subsection">
+            <h4>Sub ₹50k jewellery by price point</h4>
+            <p className="karat-sub">Same products and prices as the table above, split by price instead of karat.</p>
+            {renderTable(pricePoints, 'Sub ₹50k total', 'Price point')}
           </div>
         </>
       )}
